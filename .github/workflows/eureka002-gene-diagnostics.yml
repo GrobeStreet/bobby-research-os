@@ -1,0 +1,29 @@
+name: EUREKA-002 independent gene-level falsification (read only)
+on:
+  push:
+    branches:
+      - research/eureka002-source-acquisition-20261128
+    paths:
+      - .github/workflows/eureka002-gene-diagnostics.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gene-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Checkout isolated research branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Recalculate each marker and compare to prior analysis
+        run: |
+          python3 experiments/eureka002_20261128/gene_diagnostics.py
+      - name: Save small derived diagnostic tables
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eureka002-gene-level-diagnostics
+          path: outputs/
+          retention-days: 1
