@@ -1,0 +1,30 @@
+name: EUREKA-002 paired UC exploratory expression (read only)
+on:
+  push:
+    branches:
+      - research/eureka002-source-acquisition-20261128
+    paths:
+      - .github/workflows/eureka002-paired-pilot.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired-uc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Check out isolated research branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read and audit pinned source files and descriptive markers
+        shell: bash
+        run: |
+          python3 experiments/eureka002_20261128/paired_exploratory.py
+      - name: Keep small analysis summaries (not raw expression archive)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eureka002-paired-exploratory
+          path: outputs/
+          retention-days: 1
