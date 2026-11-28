@@ -1,0 +1,118 @@
+name: EUREKA-002 public-source QC (pinned, read only)
+on:
+  push:
+    branches:
+      - research/eureka002-source-acquisition-20261128
+    paths:
+      - .github/workflows/eureka002-public-source-qc.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-qc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Retrieve pinned public expression and metadata
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv, gzip, hashlib, io, json, os, urllib.request
+          from collections import Counter, defaultdict
+          from pathlib import Path
+
+          commit="9b21a86c3a6cfbe577dcbfa126861e46ab6109ca"
+          root="https://raw.githubusercontent.com/microbialman/IBDTherapyResponsePaper/"+commit+"/Module_Analyses/Data/Input/"
+          sources={
+              "expression":("Arijs_2009_cleaned_expr_dat.tsv.gz",20091660,"9513de840c38bba5dc6d87ca8ecee87ad257ce6f"),
+              "metadata":("Arijs_2009_cleaned_meta_table.tsv.gz",1466,"391819dea419e57c7985b8102530ab966d0687aa"),
+          }
+          def acquire(name):
+              filename,n,expected=sources[name]
+              req=urllib.request.Request(root+filename,headers={"User-Agent":"EUREKA-002-reproducible-source-QC/1.0"})
+              with urllib.request.urlopen(req,timeout=120) as response:
+                  data=response.read(n+1)
+              if len(data)!=n:
+                  raise ValueError(name+": source length mismatch "+str(len(data)))
+              digest=hashlib.sha1(b"blob "+str(n).encode()+b"\0"+data).hexdigest()
+              if digest!=expected:
+                  raise ValueError(name+": pinned Git blob hash mismatch")
+              print("SOURCE_VERIFIED",name,n,digest)
+              return data
+          meta=acquire("metadata")
+          mr=csv.reader(io.StringIO(gzip.decompress(meta).decode()),delimiter="\t")
+          mh=next(mr)
+          mrows=[]
+          for row in mr:
+              if not row:continue
+              if len(row)==len(mh)+1:row=row[1:]
+              if len(row)!=len(mh):raise ValueError("malformed metadata row")
+              mrows.append(dict(zip(mh,row)))
+          assert len(mrows)==133 and len({m["GID"] for m in mrows})==133
+          uc=[m for m in mrows if m["UC"]=="1"]
+          pairs=defaultdict(set)
+          for m in uc:pairs[m["Individual"]].add(m["PostTreatment"])
+          assert len(uc)==48 and len(pairs)==24 and all(x=={"0","1"} for x in pairs.values())
+          expr=acquire("expression")
+          r=csv.reader(io.TextIOWrapper(gzip.GzipFile(fileobj=io.BytesIO(expr)),encoding="utf-8"),delimiter="\t")
+          h=next(r)
+          smps=h[1:] if h and not h[0].startswith("GSM") else h
+          expected_ids={m["GID"] for m in mrows}
+          if len(smps)!=133 or set(smps)!=expected_ids or len(set(smps))!=133:
+              raise ValueError("expression/metadata sample key mismatch")
+          nfeatures=0
+          not_numeric=0
+          n_ens=0
+          firstfeature=None
+          firstvalues=None
+          seen=set()
+          sample_hashes=[hashlib.sha1() for _ in smps]
+          for row in r:
+              if not row:continue
+              if len(row)!=len(smps)+1:
+                  raise ValueError("expression matrix row width mismatch")
+              gene=row[0].strip().strip('"')
+              if gene in seen:raise ValueError("duplicate feature: "+gene)
+              seen.add(gene)
+              if firstfeature is None:
+                  firstfeature=gene
+                  firstvalues=row[1:4]
+              nfeatures+=1
+              if gene.startswith("ENSG"):n_ens+=1
+              for i,v in enumerate(row[1:]):
+                  try:x=float(v)
+                  except (ValueError,TypeError):
+                      not_numeric+=1
+                      x=float('nan')
+                  if x!=x or x==float('inf') or x==-float('inf'):
+                      raise ValueError("non-finite expression at "+gene+"/"+smps[i])
+                  sample_hashes[i].update(v.encode()+b"\0")
+          hashes=[h.hexdigest() for h in sample_hashes]
+          duphash=len(hashes)-len(set(hashes))
+          if not nfeatures or not_numeric or duphash:
+              raise ValueError("bad values or duplicated sample expression columns")
+          output={
+              "status":"verified_original_processed_source_QC_only",
+              "source_commit":commit,
+              "source_expression_blob":sources["expression"][2],
+              "n_samples":len(smps),"n_features":nfeatures,
+              "n_ensembl_like_ids":n_ens,
+              "n_uc_paired_patients":len(pairs),
+              "n_uc_samples":len(uc),
+              "n_reference_colon":sum(m["Control"]=="1" and m["Tissue"]=="1" for m in mrows),
+              "n_nonnumeric_cells":not_numeric,
+              "n_exact_duplicate_sample_columns":duphash,
+              "first_feature_id":firstfeature,
+              "first_three_expression_strings":firstvalues,
+              "caveat":"RNA association, drug effect, and clinical efficacy NOT evaluated."
+          }
+          Path("/tmp/eureka002_source_qc.json").write_text(json.dumps(output,indent=2)+"\n")
+          print("QC_RESULT",json.dumps(output,sort_keys=True))
+          PY
+      - name: Save tiny QC summary only
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eureka002-source-qc
+          path: /tmp/eureka002_source_qc.json
+          retention-days: 1
