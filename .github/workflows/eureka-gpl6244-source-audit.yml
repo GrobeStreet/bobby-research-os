@@ -18,13 +18,23 @@ jobs:
         run: |
           python3 - <<'PY'
           import urllib.request,gzip,hashlib,io,csv,json,re
+          from pathlib import Path
           url="https://ftp.ncbi.nlm.nih.gov/geo/platforms/GPL6nnn/GPL6244/annot/GPL6244.annot.gz"
           req=urllib.request.Request(url,headers={"User-Agent":"EUREKA-research-public-annotation-audit/1.0"})
           with urllib.request.urlopen(req,timeout=100) as f: data=f.read(20000000)
           if len(data)>=20000000 or data[:2]!=b'\x1f\x8b':raise ValueError("GEO source transfer incorrect")
+          Path("/tmp/GPL6244.annot.gz").write_bytes(data)
           print("ANNOTATION_SOURCE",json.dumps({"url":url,"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()}))
           with gzip.open(io.BytesIO(data),'rt',errors='replace') as f:
             for i,line in enumerate(f):
               if i<17:print("ANNOTATION_LINE",i,line[:500].rstrip())
               elif i>=17:break
           PY
+      - name: Save official annotation archive for local research use
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eureka-GPL6244-official-annotation
+          path: /tmp/GPL6244.annot.gz
+          retention-days: 1
+          compression-level: 0
