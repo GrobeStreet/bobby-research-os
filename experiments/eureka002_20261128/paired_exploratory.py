@@ -26,7 +26,7 @@ def get_bytes(kind):
     req=urllib.request.Request(URL+f,headers={"User-Agent":"EUREKA-002-research-source-validation/1.0"})
     with urllib.request.urlopen(req,timeout=120) as r: b=r.read(n+1)
     if len(b)!=n:raise AssertionError(kind+" size mismatch")
-    observed=hashlib.sha1(b"blob "+str(n).encode()+b"\\0"+b).hexdigest()
+    observed=hashlib.sha1(b"blob "+str(n).encode()+b"\0"+b).hexdigest()
     if observed!=sha:raise AssertionError(kind+" SHA mismatch")
     print("VERIFIED",kind,n,observed,flush=True)
     return b
@@ -47,7 +47,7 @@ def get_gene_mapping(names):
     return out,missing
 
 def rows_from_gz(b):
-    return csv.reader(io.TextIOWrapper(gzip.GzipFile(fileobj=io.BytesIO(b)),encoding="utf-8"),delimiter="\\t")
+    return csv.reader(io.TextIOWrapper(gzip.GzipFile(fileobj=io.BytesIO(b)),encoding="utf-8"),delimiter="\t")
 
 def describe(xs):
     xs=sorted(xs)
@@ -158,10 +158,10 @@ def main():
             "No held-out performance claim or multiplicity-adjusted biomarker discovery."]
     }
     out=Path("outputs");out.mkdir(exist_ok=True)
-    (out/"summary.json").write_text(json.dumps(output,indent=2)+"\\n")
+    (out/"summary.json").write_text(json.dumps(output,indent=2)+"\n")
     fields=list(records[0])
     with (out/"patient_level_exploratory_scores.tsv").open("w",newline="") as f:
-        w=csv.DictWriter(f,fieldnames=fields,delimiter="\\t");w.writeheader();w.writerows(records)
+        w=csv.DictWriter(f,fieldnames=fields,delimiter="\t");w.writeheader();w.writerows(records)
     print("RESULTS",json.dumps({"meta":output["meta"],"panel_coverage":output["panel_coverage"],"results":summary},sort_keys=True),flush=True)
     print("ARTIFACT",str(out.resolve()),flush=True)
 
