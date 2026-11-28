@@ -1,0 +1,79 @@
+name: EUREKA public biomedical supplementary acquisition
+on:
+  push:
+    branches:
+      - research/eureka002-source-acquisition-20261128
+    paths:
+      - .github/workflows/eureka-public-data-20261128.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fetch-public-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Download and verify public supplementary source archives
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,urllib.request,zipfile,io
+          from pathlib import Path
+          out=Path("public_sources");out.mkdir()
+          sources={
+            "uc_plos_2026_s1_data.zip":[
+              "https://pmc.ncbi.nlm.nih.gov/articles/instance/13705592/bin/pone.0361301.s003.zip",
+              "https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0361301.s003&type=supplementary"],
+            "cftr_elife_107180_supp1.xlsx":[
+              "https://cdn.elifesciences.org/articles/107180/elife-107180-supp1-v2.xlsx"],
+            "cftr_elife_107180_supp2.xlsx":[
+              "https://cdn.elifesciences.org/articles/107180/elife-107180-supp2-v2.xlsx"],
+            "uc_GSE73661_series_matrix.txt.gz":[
+              "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE73nnn/GSE73661/matrix/GSE73661_series_matrix.txt.gz"],
+          }
+          manifest=[]
+          for file,urls in sources.items():
+            errors=[]
+            for url in urls:
+              try:
+                req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0 (EUREKA research public source verification)"})
+                with urllib.request.urlopen(req,timeout=100) as r:
+                  data=r.read(85_000_001)
+                  if len(data)>85_000_000: raise ValueError("source size cap 85MB")
+                  http_status=r.status
+                if file.endswith('.zip'):
+                  with zipfile.ZipFile(io.BytesIO(data)) as z:
+                    bad=z.testzip()
+                    if bad:raise ValueError("zip CRC failed: "+bad)
+                    members=len(z.infolist())
+                elif file.endswith('.xlsx'):
+                  with zipfile.ZipFile(io.BytesIO(data)) as z:
+                    if not any(x.startswith('xl/workbook.xml') for x in z.namelist()):raise ValueError("not xlsx")
+                    members=len(z.infolist())
+                elif file.endswith(".gz"):
+                  if data[:2]!=b'\x1f\x8b':raise ValueError("not gzip")
+                  members=0
+                (out/file).write_bytes(data)
+                item={"file":file,"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest(),
+                      "url":url,"members":members,"http_status":http_status,
+                      "source_license_note":"Source licensed and hosted by its original authors/publisher; preserve attribution."}
+                manifest.append(item)
+                print("SOURCE_OK",file,len(data),item["sha256"],flush=True)
+                break
+              except Exception as e:
+                errors.append(type(e).__name__+":"+str(e)[:200])
+            else:
+              print("SOURCE_FAILED",file,json.dumps(errors),flush=True)
+              manifest.append({"file":file,"status":"failed","errors":errors})
+          (out/"provenance.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          if sum(1 for m in manifest if 'bytes' in m)<2:
+            raise SystemExit("Too few source acquisitions")
+          PY
+      - name: Save publicly released source bundles for local analysis
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eureka-published-source-archives
+          path: public_sources/
+          retention-days: 1
+          compression-level: 0
